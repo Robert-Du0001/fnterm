@@ -8,10 +8,12 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
-dist
-dist-ssr
 *.local
 tmp
+*.fpk
+
+# 前端构建产物（vite build.outDir，以及拷进包里的 dist/app/server/public）
+public
 
 # Editor directories and files
 .idea

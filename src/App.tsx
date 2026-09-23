@@ -28,7 +28,7 @@ export default function App() {
     // 二进制帧只传终端数据，必须按 UTF-8 字节发，不能发字符串
     const encoder = new TextEncoder();
 
-    const socket = new WebSocket("ws://172.22.178.18:8080/ws");
+    const socket = new WebSocket(`ws://${window.location.host}/ws`);
     socket.binaryType = "arraybuffer";
 
     term.loadAddon(fitAddon);
@@ -59,14 +59,8 @@ export default function App() {
       }
     };
 
-    term.writeln("Welcome to fnOS Terminal");
-    term.writeln("");
-
     socket.onopen = () => {
       resize();
-
-      term.writeln("\x1b[32mConnected\x1b[0m");
-      term.write("\r\n");
     };
 
     socket.onmessage = (event) => {
@@ -109,7 +103,7 @@ export default function App() {
   }, []);
 
   return (
-    <div className="h-screen overflow-hidden rounded-lg bg-[#0f1117]">
+    <div className="h-screen overflow-hidden rounded-lg bg-[#0f1117] p-2">
       <div ref={containerRef} className="h-full w-full" />
     </div>
   );

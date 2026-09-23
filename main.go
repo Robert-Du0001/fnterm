@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 
+	"os/user"
+
 	"github.com/coder/websocket"
 	"github.com/creack/pty"
 )
@@ -22,6 +24,8 @@ type ControlMessage struct {
 }
 
 func main() {
+	http.Handle("/", http.FileServer(http.Dir("public")))
+
 	http.HandleFunc("/ws", handleWebSocket)
 
 	log.Println("WebSocket server listening on :8080")
@@ -48,8 +52,31 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// 启动 bash
-	cmd := exec.Command("/bin/bash", "-l")
+	uid := "1000"
+
+	u, err := user.LookupId(uid)
+	if err != nil {
+		log.Println("查找用户失败:", err)
+		return
+	}
+
+	cmd := exec.Command(
+		"/bin/sh",
+		"-c",
+		`
+			printf '\r\n'
+			printf '\033[36m欢迎登录飞牛终端\033[0m\r\n'
+			printf '用户: \033[32m%s\033[0m\r\n' "$1"
+			printf '\r\n'
+			printf '请先输入您的密码。\r\n'
+			printf '\r\n'
+			
+			exec /usr/bin/su -s /bin/bash --session-command 'exec /bin/bash -l' "$1"
+		`,
+		"--",
+		u.Username,
+	)
+	cmd.Dir = "/"
 
 	cmd.Env = append(
 		os.Environ(),

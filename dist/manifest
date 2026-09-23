@@ -1,0 +1,10 @@
+appname               = fnterm
+version               = 1.0.0
+display_name          = 终端
+desc                  = app-description
+platform              = x86
+source                = thirdparty
+maintainer            = 异闻师
+distributor           = 异闻师
+desktop_uidir         = ui
+desktop_applaunchname = fnterm.Application
