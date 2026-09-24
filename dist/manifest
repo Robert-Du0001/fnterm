@@ -1,7 +1,7 @@
 appname               = fnterm
 version               = 1.0.0
 display_name          = 终端
-desc                  = app-description
+desc                  = 一款专为飞牛云 (fnOS) 打造的独立第三方轻量级终端管理工具。
 platform              = x86
 source                = thirdparty
 maintainer            = 异闻师

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -23,20 +24,48 @@ type ControlMessage struct {
 	Rows uint16 `json:"rows,omitempty"`
 }
 
+const SOCKET_PATH string = "../app.sock"
+
 func main() {
-	http.Handle("/", http.FileServer(http.Dir("public")))
+	http.Handle("/app/fnterm/", http.StripPrefix("/app/fnterm/", http.FileServer(http.Dir("public"))))
 
-	http.HandleFunc("/ws", handleWebSocket)
+	http.HandleFunc("/app/fnterm/ws", handleWebSocket)
 
-	log.Println("WebSocket server listening on :8080")
+	// 上次没退干净会留下 socket 文件，不删掉 bind 会报 address already in use
+	if err := os.Remove(SOCKET_PATH); err != nil && !os.IsNotExist(err) {
+		log.Fatal(err)
+	}
 
-	err := http.ListenAndServe(":8080", nil)
+	listener, err := net.Listen("unix", SOCKET_PATH)
 	if err != nil {
+		log.Fatal(err)
+	}
+
+	if err := os.Chmod(SOCKET_PATH, 0777); err != nil {
+		log.Println("设置 socket 权限失败:", err)
+	}
+
+	log.Println("fnterm server listening on unix:", SOCKET_PATH)
+
+	if err := http.Serve(listener, nil); err != nil {
 		log.Fatal(err)
 	}
 }
 
 func handleWebSocket(w http.ResponseWriter, r *http.Request) {
+	// uid 由 fnOS 的反代注入（X-Trim-Userid: 1000）。
+	// 必须在 Accept 之前取：缺了就直接回 HTTP 401，绝不能退回某个写死的 uid。
+	uid := r.Header.Get("X-Trim-Userid")
+	if uid == "" {
+		log.Println("缺少 X-Trim-Userid 请求头")
+		http.Error(w, "missing X-Trim-Userid", http.StatusUnauthorized)
+		return
+	}
+
+	// nil / InsecureSkipVerify=false 时 Accept 会做同源校验：Origin 必须和转发过来的
+	// Host 一致。反代后面这个校验没有意义（Origin 是客户端可控的，Host 又常被 nginx
+	// 改写成上游名），对不上时浏览器只会看到一个没有原因的 "WebSocket connection
+	// failed"，所以这里必须显式跳过。
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: true,
 	})
@@ -51,8 +80,6 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-
-	uid := "1000"
 
 	u, err := user.LookupId(uid)
 	if err != nil {

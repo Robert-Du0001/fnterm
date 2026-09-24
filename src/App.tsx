@@ -28,7 +28,10 @@ export default function App() {
     // 二进制帧只传终端数据，必须按 UTF-8 字节发，不能发字符串
     const encoder = new TextEncoder();
 
-    const socket = new WebSocket(`ws://${window.location.host}/ws`);
+    const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(
+      `${wsProtocol}//${window.location.host}/app/fnterm/ws`,
+    );
     socket.binaryType = "arraybuffer";
 
     term.loadAddon(fitAddon);
@@ -69,14 +72,9 @@ export default function App() {
         term.write(new Uint8Array(event.data));
         return;
       }
-
-      // 文本帧 = 控制消息
-      console.log("控制消息:", JSON.parse(event.data as string));
     };
 
     term.onData((data) => {
-      console.log("输入:", JSON.stringify(data));
-
       if (socket.readyState === WebSocket.OPEN) {
         socket.send(encoder.encode(data));
       }
