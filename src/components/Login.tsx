@@ -1,0 +1,108 @@
+import { Loader2, Moon, Sun, Terminal } from "lucide-react";
+import { useState, type SubmitEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+interface LoginProps {
+  username: string;
+  loginable: boolean;
+
+  /** 非空表示按钮忙着：connecting = 等 WebSocket，submitting = 等后端验证 */
+  loading: "connecting" | "submitting" | null;
+
+  dark: boolean;
+  toggleTheme: () => void;
+  onLogin: (password: string) => void;
+}
+
+export default function Login({
+  username,
+  loginable,
+  loading,
+  dark,
+  toggleTheme,
+  onLogin,
+}: LoginProps) {
+  const [password, setPassword] = useState("");
+
+  const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
+
+    if (!loginable || loading !== null || !password) {
+      return;
+    }
+
+    onLogin(password);
+  };
+
+  const buttonLabel = !loginable
+    ? "无终端登录权限"
+    : loading === "connecting"
+      ? "连接中..."
+      : loading === "submitting"
+        ? "登录中..."
+        : "登录";
+
+  return (
+    <div className="relative flex min-h-screen items-center justify-center bg-background px-4">
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        className="absolute top-4 right-4"
+        onClick={toggleTheme}
+        aria-label={dark ? "切换到浅色主题" : "切换到深色主题"}
+      >
+        {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+      </Button>
+
+      <div className="w-full max-w-sm">
+        <div className="mb-8 text-center">
+          <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <Terminal className="size-6" />
+          </div>
+
+          <h1 className="text-xl font-semibold text-foreground">
+            fnOS Terminal
+          </h1>
+
+          <p className="mt-1 text-sm text-muted-foreground">登录后进入终端</p>
+        </div>
+
+        <form className="space-y-4" onSubmit={handleSubmit}>
+          <div className="space-y-2">
+            <Label htmlFor="username">当前用户</Label>
+
+            <Input id="username" value={username} readOnly disabled />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="password">密码</Label>
+
+            <Input
+              id="password"
+              name="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              type="password"
+              placeholder="请输入密码"
+              autoComplete="current-password"
+              disabled={!loginable || loading === "submitting"}
+            />
+          </div>
+
+          <Button
+            type="submit"
+            className="w-full"
+            disabled={!loginable || loading !== null || !password}
+            variant={loginable ? "default" : "destructive"}
+          >
+            {loading !== null && <Loader2 className="size-4 animate-spin" />}
+            {buttonLabel}
+          </Button>
+        </form>
+      </div>
+    </div>
+  );
+}

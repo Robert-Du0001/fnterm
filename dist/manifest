@@ -1,7 +1,7 @@
 appname               = fnterm
 version               = 1.0.0
 display_name          = 终端
-desc                  = 一款专为飞牛云 (fnOS) 打造的独立第三方轻量级终端管理工具。
+desc                  = fnterm 是专为飞牛 NAS 设计的 Web 终端应用，让你可以直接在浏览器中访问 NAS 的 Linux Shell。通过飞牛统一网关识别当前用户，登录后进入对应用户的 Shell，无需额外安装 SSH 客户端或其他终端工具。<br><br><b>主要功能</b><br>· Web 终端：浏览器直接访问 NAS Shell<br>· 用户登录：自动识别飞牛当前登录用户，并进行密码验证<br>· Shell 连接：基于 Linux PTY，支持实时命令输入输出与终端控制<br>· 自适应终端：根据窗口大小自动调整终端行列<br>· 主题切换：支持 Dark / Light 主题与 ANSI 颜色适配<br>· 多用户：每位用户使用独立的系统 Shell（如果用户没有登录 Shell 的权限则无法登录）
 platform              = x86
 source                = thirdparty
 maintainer            = 异闻师
