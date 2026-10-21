@@ -1,10 +1,30 @@
 appname               = fnterm
-version               = 1.0.0
+version               = 1.1.0
 display_name          = 终端
-desc                  = fnterm 是专为飞牛 NAS 设计的 Web 终端应用，让你可以直接在浏览器中访问 NAS 的 Linux Shell。通过飞牛统一网关识别当前用户，登录后进入对应用户的 Shell，无需额外安装 SSH 客户端或其他终端工具。<br><br><b>主要功能</b><br>· Web 终端：浏览器直接访问 NAS Shell<br>· 用户登录：自动识别飞牛当前登录用户，并进行密码验证<br>· Shell 连接：基于 Linux PTY，支持实时命令输入输出与终端控制<br>· 自适应终端：根据窗口大小自动调整终端行列<br>· 主题切换：支持 Dark / Light 主题与 ANSI 颜色适配<br>· 多用户：每位用户使用独立的系统 Shell（如果用户没有登录 Shell 的权限则无法登录）
+desc                  = """
+fnterm 是专为飞牛 NAS 设计的 Web 终端应用，让你可以直接在浏览器中访问 NAS 的 Linux Shell。通过飞牛统一网关识别当前用户，登录后进入对应用户的 Shell，无需额外安装 SSH 客户端或其他终端工具。
+
+<b>主要功能</b>
+· Web 终端：浏览器直接访问 NAS Shell
+· 用户登录：自动识别飞牛当前登录用户，并进行密码验证
+· Shell 连接：基于 Linux PTY，支持实时命令输入输出与终端控制
+· 自适应终端：根据窗口大小自动调整终端行列
+· 主题切换：支持 Dark / Light 主题与 ANSI 颜色适配
+· 多用户：每位用户使用独立的系统 Shell（如果用户没有登录 Shell 的权限则无法登录）
+
+<b>开源与文档</b>
+· 开源地址：<a href="https://github.com/Robert-Du0001/fnterm" target="_blank" rel="noreferrer">Robert-Du0001/fnterm</a>
+· 官方文档：<a href="https://code-stardust.top/projects/fnterm" target="_blank" rel="noreferrer">飞牛终端 · 代码星尘</a>
+"""
 platform              = x86
 source                = thirdparty
 maintainer            = 异闻师
+maintainer_url        = https://code-stardust.top
 distributor           = 异闻师
+distributor_url       = https://code-stardust.top
 desktop_uidir         = ui
 desktop_applaunchname = fnterm.Application
+changelog         = """
+· 终端增加加上选中与复制能力。
+· 优化调整部分代码。
+"""

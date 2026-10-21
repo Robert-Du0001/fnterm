@@ -2,57 +2,42 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { Terminal } from "@xterm/xterm";
 import { useEffect, useRef } from "react";
+import { lightTheme, darkTheme } from "@/config";
 interface TermProps {
   socket: WebSocket;
   dark: boolean;
 }
 
-const lightTheme = {
-  background: "#f8fafc",
-  foreground: "#475569",
-  cursor: "#475569",
+// 用一次性 textarea 走 execCommand 复制
+const execCopy = (text: string) => {
+  const previous = document.activeElement;
+  const textarea = document.createElement("textarea");
 
-  black: "#64748b",
-  red: "#f09a9a",
-  green: "#86c98f",
-  yellow: "#dbc27b",
-  blue: "#82b1e5",
-  magenta: "#b89ad0",
-  cyan: "#7bc9c4",
-  white: "#b9c0ca",
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.top = "-1000px";
+  textarea.style.opacity = "0";
 
-  brightBlack: "#94a3b8",
-  brightRed: "#f3a3a3",
-  brightGreen: "#a5d9aa",
-  brightYellow: "#e4cd91",
-  brightBlue: "#94bce8",
-  brightMagenta: "#c9b0da",
-  brightCyan: "#92d5d0",
-  brightWhite: "#e2e8f0",
+  document.body.appendChild(textarea);
+  textarea.select();
+  document.execCommand("copy");
+  textarea.remove();
+
+  // 临时 textarea 会抢走焦点，复制完还回去，键盘输入不中断
+  if (previous instanceof HTMLElement) {
+    previous.focus();
+  }
 };
 
-const darkTheme = {
-  background: "#0f1117",
-  foreground: "#d4d4d8",
-  cursor: "#ffffff",
+// 写剪贴板。http（非安全上下文）没有 Clipboard API，退回 execCommand。
+const copyToClipboard = (text: string) => {
+  if (navigator.clipboard && window.isSecureContext) {
+    void navigator.clipboard.writeText(text).catch(() => execCopy(text));
+    return;
+  }
 
-  black: "#000000",
-  red: "#f87171",
-  green: "#4ade80",
-  yellow: "#facc15",
-  blue: "#60a5fa",
-  magenta: "#c084fc",
-  cyan: "#22d3ee",
-  white: "#d4d4d8",
-
-  brightBlack: "#71717a",
-  brightRed: "#fca5a5",
-  brightGreen: "#86efac",
-  brightYellow: "#fde047",
-  brightBlue: "#93c5fd",
-  brightMagenta: "#d8b4fe",
-  brightCyan: "#67e8f9",
-  brightWhite: "#ffffff",
+  execCopy(text);
 };
 
 export default function Term({ socket, dark }: TermProps) {
@@ -68,6 +53,8 @@ export default function Term({ socket, dark }: TermProps) {
       cursorBlink: true,
       fontSize: 18,
       fontFamily: "JetBrains Mono, monospace",
+      // 右键不要顺手选中一个单词（会和我们自己的「右键复制」打架）
+      rightClickSelectsWord: false,
     });
     termRef.current = term;
 
@@ -151,6 +138,61 @@ export default function Term({ socket, dark }: TermProps) {
       }
     });
 
+    // 复制当前选中内容，然后收起选中（和常见终端一致）
+    const copySelection = () => {
+      const text = term.getSelection();
+
+      if (!text) {
+        return;
+      }
+
+      copyToClipboard(text);
+      term.clearSelection();
+      // 焦点还给终端，复制完还能直接敲键盘
+      term.focus();
+    };
+
+    // Ctrl+Shift+C / Cmd+C / Ctrl+Insert：有选中就复制
+    // Ctrl+C：有选中时复制，没选中照常发给 PTY（SIGINT）
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type === "keyup" || !term.hasSelection()) {
+        return true;
+      }
+
+      const isCopyShortcut =
+        (event.ctrlKey && event.shiftKey && event.code === "KeyC") ||
+        (event.metaKey && event.code === "KeyC") ||
+        (event.ctrlKey && event.code === "Insert") ||
+        (event.ctrlKey &&
+          !event.shiftKey &&
+          !event.altKey &&
+          event.code === "KeyC");
+
+      if (!isCopyShortcut) {
+        return true;
+      }
+
+      // 拦住浏览器默认动作，连带 keypress 一起掐掉，
+      // 否则 keypress 那条路径仍可能把 ^C 发给 PTY
+      event.preventDefault();
+      copySelection();
+
+      // 返回 false：别再把这个按键当输入发到 PTY
+      return false;
+    });
+
+    // 右键：有选中就复制
+    const handleContextMenu = (event: MouseEvent) => {
+      if (!term.hasSelection()) {
+        return;
+      }
+
+      event.preventDefault();
+      copySelection();
+    };
+
+    term.element?.addEventListener("contextmenu", handleContextMenu);
+
     window.addEventListener("resize", resize);
 
     // 先绑定 socket.onmessage，再通知后端
@@ -160,6 +202,8 @@ export default function Term({ socket, dark }: TermProps) {
     return () => {
       socket.removeEventListener("message", handleMessage);
       socket.removeEventListener("error", handleError);
+
+      term.element?.removeEventListener("contextmenu", handleContextMenu);
 
       window.removeEventListener("resize", resize);
 

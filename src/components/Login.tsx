@@ -1,4 +1,4 @@
-import { Loader2, Moon, Sun, Terminal } from "lucide-react";
+import { CircleX, Loader2, Moon, Sun, Terminal } from "lucide-react";
 import { useState, type SubmitEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -98,7 +98,11 @@ export default function Login({
             disabled={!loginable || loading !== null || !password}
             variant={loginable ? "default" : "destructive"}
           >
-            {loading !== null && <Loader2 className="size-4 animate-spin" />}
+            {!loginable ? (
+              <CircleX className="size-4" />
+            ) : (
+              loading !== null && <Loader2 className="size-4 animate-spin" />
+            )}
             {buttonLabel}
           </Button>
         </form>
