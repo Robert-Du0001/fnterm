@@ -6,6 +6,7 @@ import { lightTheme, darkTheme } from "@/config";
 interface TermProps {
   socket: WebSocket;
   dark: boolean;
+  active: boolean;
 }
 
 // 用一次性 textarea 走 execCommand 复制
@@ -40,9 +41,10 @@ const copyToClipboard = (text: string) => {
   execCopy(text);
 };
 
-export default function Term({ socket, dark }: TermProps) {
+export default function Term({ socket, dark, active }: TermProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
 
   useEffect(() => {
     if (!containerRef.current) {
@@ -63,6 +65,7 @@ export default function Term({ socket, dark }: TermProps) {
     const encoder = new TextEncoder();
 
     term.loadAddon(fitAddon);
+    fitRef.current = fitAddon;
 
     term.open(containerRef.current);
 
@@ -208,9 +211,45 @@ export default function Term({ socket, dark }: TermProps) {
       window.removeEventListener("resize", resize);
 
       termRef.current = null;
+      fitRef.current = null;
       term.dispose();
     };
   }, [socket]);
+
+  // 从隐藏切回显示时，xterm 之前量到的尺寸是 0，
+  // 需要重新 fit 一次并把新尺寸告诉后端（会触发 SIGWINCH 重绘）。
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+
+    const term = termRef.current;
+    const fit = fitRef.current;
+
+    if (!term || !fit) {
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      fit.fit();
+
+      const dims = fit.proposeDimensions();
+
+      if (dims && socket.readyState === WebSocket.OPEN) {
+        socket.send(
+          JSON.stringify({
+            type: "resize",
+            cols: dims.cols,
+            rows: dims.rows,
+          }),
+        );
+      }
+
+      term.focus();
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [active, socket]);
 
   // 动态切换主题
   useEffect(() => {
@@ -224,7 +263,7 @@ export default function Term({ socket, dark }: TermProps) {
   }, [dark]);
 
   return (
-    <div className="h-screen overflow-hidden rounded-lg bg-[#f8fafc] dark:bg-[#0f1117] p-2">
+    <div className="h-full overflow-hidden rounded-lg bg-[#f8fafc] dark:bg-[#0f1117] p-2">
       <div ref={containerRef} className="h-full w-full" />
     </div>
   );

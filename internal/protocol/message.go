@@ -6,6 +6,7 @@ package protocol
 type ClientMessage struct {
 	Type     string `json:"type"`
 	Password string `json:"password,omitempty"`
+	Remember bool   `json:"remember,omitempty"` // 登录时是否记住密码
 	Cols     uint16 `json:"cols,omitempty"`
 	Rows     uint16 `json:"rows,omitempty"`
 }
@@ -15,6 +16,7 @@ type LoginInfo struct {
 	Type      string `json:"type"`
 	Username  string `json:"username"`
 	Loginable bool   `json:"loginable"`
+	Auto      bool   `json:"auto,omitempty"` // 服务端已记住密码，正在自动登录
 	Message   string `json:"message,omitempty"`
 }
 
@@ -22,6 +24,8 @@ type LoginInfo struct {
 type LoginResult struct {
 	Type     string `json:"type"`
 	Success  bool   `json:"success"`
+	Auto     bool   `json:"auto,omitempty"` // 这条成功是自动登录得来的
 	Username string `json:"username,omitempty"`
 	Message  string `json:"message,omitempty"`
+	Reason   string `json:"reason,omitempty"` // shell_exit 表示用户主动退出终端
 }

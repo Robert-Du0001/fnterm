@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"os/user"
+	"strconv"
 	"strings"
 )
 
@@ -21,6 +22,11 @@ func ResolveGatewayUser(r *http.Request) (*SystemUser, error) {
 	// 直接使用飞牛统一网关的请求头
 	uid := strings.TrimSpace(r.Header.Get("X-Trim-Userid"))
 	if uid == "" {
+		// 本地开发没有网关，用 FNTERM_DEV_USER 模拟一个"已登录用户"。
+		if dev := strings.TrimSpace(os.Getenv("FNTERM_DEV_USER")); dev != "" {
+			return resolveDevUser(dev)
+		}
+
 		return nil, fmt.Errorf("缺少 X-Trim-Userid 请求头")
 	}
 
@@ -47,6 +53,39 @@ func ResolveGatewayUser(r *http.Request) (*SystemUser, error) {
 		Username:  u.Username,
 		Shell:     shell,
 		Loginable: loginable,
+	}, nil
+}
+
+func resolveDevUser(value string) (*SystemUser, error) {
+	var (
+		u   *user.User
+		err error
+	)
+
+	if _, parseErr := strconv.Atoi(value); parseErr == nil {
+		u, err = user.LookupId(value)
+	} else {
+		u, err = user.Lookup(value)
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("FNTERM_DEV_USER 解析失败: %w", err)
+	}
+
+	shell, err := lookupUserShell(u.Username)
+	if err != nil || shell == "" {
+		shell = "/bin/bash"
+	}
+
+	if ok, _ := isValidLoginShell(shell); !ok {
+		shell = "/bin/bash"
+	}
+
+	return &SystemUser{
+		UID:       u.Uid,
+		Username:  u.Username,
+		Shell:     shell,
+		Loginable: true,
 	}, nil
 }
 

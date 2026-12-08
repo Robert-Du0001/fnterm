@@ -11,6 +11,10 @@ interface LoginProps {
   /** 非空表示按钮忙着：connecting = 等 WebSocket，submitting = 等后端验证 */
   loading: "connecting" | "submitting" | null;
 
+  /** 是否勾选"记住密码"（只是偏好，不存密码） */
+  remember: boolean;
+  onRememberChange: (next: boolean) => void;
+
   dark: boolean;
   toggleTheme: () => void;
   onLogin: (password: string) => void;
@@ -20,6 +24,8 @@ export default function Login({
   username,
   loginable,
   loading,
+  remember,
+  onRememberChange,
   dark,
   toggleTheme,
   onLogin,
@@ -90,6 +96,29 @@ export default function Login({
               autoComplete="current-password"
               disabled={!loginable || loading === "submitting"}
             />
+          </div>
+
+          <div className="flex items-start gap-2">
+            <input
+              id="remember"
+              type="checkbox"
+              checked={remember}
+              onChange={(e) => onRememberChange(e.target.checked)}
+              disabled={!loginable || loading === "submitting"}
+              className="mt-0.5 size-4 shrink-0 rounded border-input accent-primary"
+            />
+
+            <div className="space-y-1">
+              <Label
+                htmlFor="remember"
+                className="text-sm font-normal leading-none"
+              >
+                记住密码，下次自动登录
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                密码以加密形式仅保存在服务端内存，服务重启后失效
+              </p>
+            </div>
           </div>
 
           <Button

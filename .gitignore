@@ -23,3 +23,4 @@ public
 *.njsproj
 *.sln
 *.sw?
+.workbuddy

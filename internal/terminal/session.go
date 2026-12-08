@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 
 	"github.com/creack/pty"
@@ -22,7 +23,7 @@ func StartSession(username, shell string) (*Session, error) {
 		"/bin/sh",
 		"-c",
 		`
-exec /usr/bin/su -s /bin/bash --session-command '
+exec ${FNTERM_SU:-/usr/bin/su} -s /bin/bash --session-command '
 printf "__FNTERM_LOGIN_OK__"
 unset LC_ALL
 [ -n "$FNTERM_LANG" ] && export LANG="$FNTERM_LANG"
@@ -42,6 +43,7 @@ exec -a "-${FNTERM_SHELL##*/}" "$FNTERM_SHELL"
 		"FNTERM_SHELL="+shell,
 		"FNTERM_LANG="+os.Getenv("LANG"),
 		"LC_ALL=C",
+		"FNTERM_SU="+suPath(),
 	)
 
 	ptmx, err := pty.Start(cmd)
@@ -113,4 +115,19 @@ func (s *Session) Close() {
 			_ = s.cmd.Wait()
 		}
 	})
+}
+
+// suPath 返回 su 的路径。不同发行版位置不同，本地开发可用 FNTERM_SU_PATH 指定。
+func suPath() string {
+	if p := strings.TrimSpace(os.Getenv("FNTERM_SU_PATH")); p != "" {
+		return p
+	}
+
+	for _, candidate := range []string{"/usr/bin/su", "bin/su"} {
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+
+	return "/usr/bin/su"
 }

@@ -1,41 +1,69 @@
-import { useEffect, useState } from "react";
+import { Loader2, Moon, Sun } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Login from "@/components/Login";
+import TabBar from "@/components/TabBar";
 import Term from "@/components/Term";
+import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 
-interface LoginInfoMessage {
-  type: "login_info";
+type Phase = "connecting" | "auto" | "login" | "terminal";
+
+interface Tab {
+  id: string;
+  socket: WebSocket;
+  phase: Phase;
   username: string;
   loginable: boolean;
-  message?: string;
+  submitting: boolean;
 }
 
-interface LoginResultMessage {
-  type: "login_result";
-  success: boolean;
+interface ServerEvent {
+  type?: string;
+  success?: boolean;
+  auto?: boolean;
   username?: string;
+  loginable?: boolean;
   message?: string;
+  reason?: string;
 }
-
-type ServerMessage = LoginInfoMessage | LoginResultMessage;
 
 const THEME_KEY = "fnterm-theme";
+const REMEMBER_KEY = "fnterm-remember";
+
+// 不用 crypto.randomUUID：局域网 http 不是安全上下文，那个 API 不存在
+let tabSeq = 0;
+const nextTabId = () => {
+  tabSeq += 1;
+  return `t${Date.now().toString(36)}-${tabSeq}`;
+};
+
+function waitClosed(socket: WebSocket): Promise<void> {
+  if (socket.readyState === WebSocket.CLOSED) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(resolve, 1000);
+
+    socket.addEventListener(
+      "close",
+      () => {
+        window.clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}
 
 export default function App() {
-  const [socket, setSocket] = useState<WebSocket | null>(null);
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [activeId, setActiveId] = useState("");
+  const [offline, setOffline] = useState(false);
 
-  const [socketReady, setSocketReady] = useState(false);
-  const [loggedIn, setLoggedIn] = useState(false);
-
-  const [username, setUsername] = useState("");
-  const [loginable, setLoginable] = useState(false);
-  const [loginError, setLoginError] = useState("");
-
-  // 密码已发出、还在等后端验证（su/PAM）的那段时间
-  const [submitting, setSubmitting] = useState(false);
-
-  // 用于 WebSocket 断开后重新建立连接
-  const [connectionKey, setConnectionKey] = useState(0);
+  const [remember, setRemember] = useState(
+    () => localStorage.getItem(REMEMBER_KEY) === "1",
+  );
 
   const [dark, setDark] = useState(() => {
     const theme = localStorage.getItem(THEME_KEY);
@@ -49,7 +77,30 @@ export default function App() {
     return false;
   });
 
-  const toggleTheme = () => {
+  // socket 事件回调里读最新值，避免闭包拿到旧 state
+  const tabsRef = useRef<Tab[]>([]);
+  const activeIdRef = useRef("");
+  const bootedRef = useRef(false);
+
+  function applyTabs(next: Tab[]) {
+    tabsRef.current = next;
+    setTabs(next);
+  }
+
+  function patchTab(id: string, patch: Partial<Tab>) {
+    applyTabs(
+      tabsRef.current.map((tab) =>
+        tab.id === id ? { ...tab, ...patch } : tab,
+      ),
+    );
+  }
+
+  function selectTab(id: string) {
+    activeIdRef.current = id;
+    setActiveId(id);
+  }
+
+  function toggleTheme() {
     const nextDark = !dark;
 
     setDark(nextDark);
@@ -61,185 +112,327 @@ export default function App() {
       document.documentElement.removeAttribute("data-theme");
       localStorage.setItem(THEME_KEY, "light");
     }
-  };
+  }
 
-  useEffect(() => {
-    let disposed = false;
-    let shouldReconnect = true;
+  function handleRememberChange(next: boolean) {
+    setRemember(next);
+    localStorage.setItem(REMEMBER_KEY, next ? "1" : "0");
+  }
 
+  function createTab() {
+    const id = nextTabId();
     const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
 
-    const ws = new WebSocket(
+    const socket = new WebSocket(
       `${wsProtocol}//${window.location.host}/app/fnterm/ws`,
     );
+    socket.binaryType = "arraybuffer";
 
-    ws.binaryType = "arraybuffer";
+    applyTabs([
+      ...tabsRef.current,
+      {
+        id,
+        socket,
+        phase: "connecting",
+        username: "",
+        loginable: true,
+        submitting: false,
+      },
+    ]);
+    selectTab(id);
 
-    const handleOpen = () => {
-      if (disposed) {
-        return;
-      }
-
-      console.log("WebSocket connected");
-
-      setSocket(ws);
-      setSocketReady(true);
-    };
-
-    const handleMessage = (event: MessageEvent) => {
-      if (disposed) {
-        return;
-      }
-
-      // 登录阶段只处理文本 JSON。
+    socket.addEventListener("message", (event) => {
       if (typeof event.data !== "string") {
         return;
       }
 
-      let data: ServerMessage;
+      let data: ServerEvent;
 
       try {
-        data = JSON.parse(event.data) as ServerMessage;
+        data = JSON.parse(event.data) as ServerEvent;
       } catch {
-        console.error("WebSocket 消息解析失败:", event.data);
         return;
       }
 
       switch (data.type) {
         case "login_info":
-          setUsername(data.username);
-          setLoginable(data.loginable);
+          patchTab(id, {
+            username: data.username ?? "",
+            loginable: data.loginable ?? false,
+          });
 
           if (!data.loginable) {
-            shouldReconnect = false;
-            setLoginError(data.message ?? "当前用户无法登录");
-          } else {
-            setLoginError("");
+            patchTab(id, { phase: "login" });
+            toast.add({
+              type: "error",
+              title: "无法登录",
+              description: data.message ?? "当前用户无法登录",
+            });
+            return;
+          }
+
+          if (data.auto) {
+            patchTab(id, { phase: "auto" });
+            return;
+          }
+
+          patchTab(id, { phase: "login" });
+
+          if (data.message) {
+            toast.add({
+              type: "warning",
+              title: "需要密码",
+              description: data.message,
+            });
           }
 
           break;
 
         case "login_result":
-          setSubmitting(false);
+          patchTab(id, { submitting: false });
 
           if (data.success) {
-            setLoggedIn(true);
-            setLoginError("");
-          } else {
-            setLoginError(data.message ?? "登录失败");
+            patchTab(id, { phase: "terminal" });
+            break;
           }
+
+          if (data.reason === "shell_exit") {
+            // 只有关掉最后一个窗口才提示；
+            // 关中间某个标签属于正常操作，不弹任何东西
+            const isLast = tabsRef.current.every((tab) => tab.id === id);
+
+            if (isLast) {
+              toast.add({
+                type: "info",
+                title: "已退出终端",
+                description: "记住的密码已清除",
+              });
+            }
+
+            void closeTab(id);
+            break;
+          }
+
+          patchTab(id, { phase: "login" });
+          toast.add({
+            type: "error",
+            title: "登录失败",
+            description: data.message ?? "登录失败",
+          });
 
           break;
       }
-    };
+    });
 
-    const handleError = (event: Event) => {
-      if (disposed) {
+    socket.addEventListener("close", () => {
+      const tab = tabsRef.current.find((item) => item.id === id);
+
+      if (!tab) {
         return;
       }
 
-      console.error("WebSocket error:", event);
-    };
+      // 连都没连上（服务没起来 / 网络断），不要把重试打成死循环
+      if (tab.phase === "connecting") {
+        if (tabsRef.current.every((item) => item.phase !== "terminal")) {
+          applyTabs([]);
+          selectTab("");
+          setOffline(true);
+        }
 
-    const handleClose = () => {
-      if (disposed) {
         return;
       }
 
-      console.log("WebSocket closed");
+      void closeTab(id);
+    });
+  }
 
-      setSocket(null);
-      setSocketReady(false);
-      setSubmitting(false);
+  async function closeTab(id: string) {
+    const tab = tabsRef.current.find((item) => item.id === id);
 
-      setLoggedIn(false);
+    if (!tab) {
+      return;
+    }
 
-      if (shouldReconnect) {
-        // 当前连接已经失效，重新执行 effect 建立新连接。
-        setConnectionKey((value) => value + 1);
+    const remaining = tabsRef.current.filter((item) => item.id !== id);
+    // 只有一条都不剩才算"退出登录"；还有别的标签在连，就别把缓存删了
+    const lastTerminal = remaining.length === 0;
+
+    if (lastTerminal) {
+      // 关掉最后一个窗口 = 退出登录：让服务端把缓存清掉
+      try {
+        tab.socket.send(JSON.stringify({ type: "logout" }));
+      } catch {
+        // 连接已经断了就算了
       }
-    };
+    }
 
-    ws.addEventListener("open", handleOpen);
-    ws.addEventListener("message", handleMessage);
-    ws.addEventListener("error", handleError);
-    ws.addEventListener("close", handleClose);
+    applyTabs(remaining);
 
-    return () => {
-      disposed = true;
+    if (activeIdRef.current === id) {
+      selectTab(remaining[0]?.id ?? "");
+    }
 
-      ws.removeEventListener("open", handleOpen);
-      ws.removeEventListener("message", handleMessage);
-      ws.removeEventListener("error", handleError);
-      ws.removeEventListener("close", handleClose);
+    tab.socket.close();
 
-      ws.close();
-    };
-  }, [connectionKey]);
+    if (lastTerminal) {
+      // 等旧连接真正断掉，免得新连接抢在服务端处理完 logout 之前读到缓存
+      await waitClosed(tab.socket);
+      createTab();
+    }
+  }
+
+  function submitLogin(tab: Tab, password: string) {
+    if (tab.socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+
+    patchTab(tab.id, { submitting: true });
+
+    tab.socket.send(JSON.stringify({ type: "login", password, remember }));
+  }
 
   useEffect(() => {
-    if (!loginError) {
+    if (bootedRef.current) {
       return;
     }
 
-    toast.add({
-      type: "error",
-      title: "发生错误",
-      description: loginError,
-    });
-  }, [loginError]);
+    bootedRef.current = true;
+    createTab();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const handleLogin = (password: string) => {
-    if (!socket || socket.readyState !== WebSocket.OPEN) {
-      setLoginError("终端连接尚未建立");
-      return;
-    }
+  const activeTab = tabs.find((tab) => tab.id === activeId) ?? tabs[0];
+  const terminalTabs = tabs.filter((tab) => tab.phase === "terminal");
 
-    if (!loginable) {
-      setLoginError("当前用户无法登录");
-      return;
-    }
-
-    if (!password) {
-      setLoginError("请输入密码");
-      return;
-    }
-
-    // 切到"登录中"：从密码发出到收到 login_result 之间不允许再点
-    setLoginError("");
-    setSubmitting(true);
-
-    socket.send(
-      JSON.stringify({
-        type: "login",
-        password,
-      }),
-    );
-  };
-
-  // 按钮的忙碌态：先等 WebSocket 建连，再等后端验证密码
-  const loginLoading = !socketReady
-    ? "connecting"
-    : submitting
-      ? "submitting"
-      : null;
-
-  if (!loggedIn) {
+  if (offline) {
     return (
-      <Login
-        username={username}
-        loginable={loginable}
-        loading={loginLoading}
+      <StatusScreen
         dark={dark}
         toggleTheme={toggleTheme}
-        onLogin={handleLogin}
+        text="无法连接到服务"
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setOffline(false);
+              createTab();
+            }}
+          >
+            重试
+          </Button>
+        }
       />
     );
   }
 
-  if (!socket) {
-    return null;
+  if (!activeTab) {
+    // 关掉最后一个窗口后、新连接建立前的短暂空档
+    return (
+      <StatusScreen dark={dark} toggleTheme={toggleTheme} text="正在连接…" />
+    );
   }
 
-  return <Term socket={socket} dark={dark} />;
+  if (terminalTabs.length === 0) {
+    if (activeTab.phase === "login") {
+      return (
+        <Login
+          username={activeTab.username}
+          loginable={activeTab.loginable}
+          loading={
+            activeTab.submitting
+              ? "submitting"
+              : activeTab.socket.readyState === WebSocket.OPEN
+                ? null
+                : "connecting"
+          }
+          remember={remember}
+          onRememberChange={handleRememberChange}
+          dark={dark}
+          toggleTheme={toggleTheme}
+          onLogin={(password) => submitLogin(activeTab, password)}
+        />
+      );
+    }
+
+    return (
+      <StatusScreen
+        dark={dark}
+        toggleTheme={toggleTheme}
+        text={activeTab.phase === "auto" ? "正在自动登录…" : "正在连接…"}
+      />
+    );
+  }
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden bg-background">
+      <TabBar
+        tabs={terminalTabs}
+        activeId={activeTab.id}
+        onSelect={selectTab}
+        onCreate={createTab}
+        onClose={(id) => void closeTab(id)}
+        dark={dark}
+        toggleTheme={toggleTheme}
+      />
+
+      <div className="relative min-h-0 flex-1">
+        {terminalTabs.map((tab) => (
+          <div
+            key={tab.id}
+            className={tab.id === activeTab.id ? "h-full" : "hidden"}
+          >
+            <Term
+              socket={tab.socket}
+              dark={dark}
+              active={tab.id === activeTab.id}
+            />
+          </div>
+        ))}
+
+        {activeTab.phase !== "terminal" && (
+          <div className="flex h-full items-center justify-center">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              正在打开新终端…
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface StatusScreenProps {
+  dark: boolean;
+  toggleTheme: () => void;
+  text: string;
+  action?: ReactNode;
+}
+
+function StatusScreen({ dark, toggleTheme, text, action }: StatusScreenProps) {
+  return (
+    <div className="relative flex min-h-screen items-center justify-center bg-background px-4">
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        className="absolute top-4 right-4"
+        onClick={toggleTheme}
+        aria-label={dark ? "切换到浅色主题" : "切换到深色主题"}
+      >
+        {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+      </Button>
+
+      <div className="flex flex-col items-center gap-4">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          {!action && <Loader2 className="size-4 animate-spin" />}
+          {text}
+        </div>
+
+        {action}
+      </div>
+    </div>
+  );
 }

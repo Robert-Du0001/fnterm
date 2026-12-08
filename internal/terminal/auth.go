@@ -38,7 +38,7 @@ func ptySnippet(
 // marker 后面的剩余终端输出。
 func AuthenticatePTY(
 	session *Session,
-	password string,
+	password []byte,
 ) ([]byte, error) {
 	if session == nil || session.ptmx == nil || session.cmd == nil {
 		return nil, fmt.Errorf("PTY 会话未启动")
@@ -78,14 +78,18 @@ func AuthenticatePTY(
 						pending...,
 					)
 
-					if _, writeErr := ptmx.Write(
-						append([]byte(password), '\n'),
-					); writeErr != nil {
+					// 复制一份再拼换行，避免写到调用方的切片上。
+					line := append(append([]byte(nil), password...), '\n')
+
+					if _, writeErr := ptmx.Write(line); writeErr != nil {
+						clear(line)
 						resultCh <- result{
 							err: writeErr,
 						}
 						return
 					}
+
+					clear(line)
 
 					passwordSent = true
 				}

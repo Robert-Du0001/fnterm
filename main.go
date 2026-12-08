@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 
 	"fnterm/internal/server"
 )
@@ -12,6 +13,19 @@ import (
 const socketPath = "../app.sock"
 
 func main() {
+	// 本地开发：没有飞牛网关，直接监听 TCP。
+	// 需要配合 FNTERM_DEV_USER 使用，二者都只在开发时设置。
+	if addr := strings.TrimSpace(os.Getenv("FNTERM_DEV_ADDR")); addr != "" {
+		log.Printf("fnterm dev server listening on tcp: %s", addr)
+		log.Printf("浏览器打开 http://%s/app/fnterm/", addr)
+
+		if err := http.ListenAndServe(addr, server.NewHandler()); err != nil {
+			log.Fatal(err)
+		}
+
+		return
+	}
+
 	// 清理上次运行遗留的 Unix Socket 文件。
 	if err := os.Remove(socketPath); err != nil &&
 		!os.IsNotExist(err) {
