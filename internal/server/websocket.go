@@ -13,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 
 	"fnterm/internal/credential"
+	"fnterm/internal/buildinfo"
 	"fnterm/internal/protocol"
 	"fnterm/internal/systemuser"
 	"fnterm/internal/terminal"
@@ -120,10 +121,11 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := writeJSON(ctx, conn, protocol.LoginInfo{
-		Type:      "login_info",
-		Username:  u.Username,
-		Loginable: true,
-		Auto:      creds.Has(u.UID),
+		Type:            "login_info",
+		Username:        u.Username,
+		Loginable:       true,
+		Auto:            creds.Has(u.UID),
+		RememberAllowed: buildinfo.RememberPassword(),
 	}); err != nil {
 		log.Println("发送用户信息失败:", err)
 		return
@@ -158,10 +160,11 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			leftover = nil
 
 			if werr := writeJSON(ctx, conn, protocol.LoginInfo{
-				Type:      "login_info",
-				Username:  u.Username,
-				Loginable: true,
-				Message:   "记住的密码已失效，请重新输入",
+				Type:            "login_info",
+				Username:        u.Username,
+				Loginable:       true,
+				RememberAllowed: buildinfo.RememberPassword(),
+				Message:         "记住的密码已失效，请重新输入",
 			}); werr != nil {
 				return
 			}
@@ -310,8 +313,12 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 					}
 
 				case "logout":
-					creds.Delete(u.UID)
-					log.Printf("用户退出登录，已清除缓存: user=%s", u.Username)
+					if buildinfo.RememberPassword() {
+						creds.Delete(u.UID)
+						log.Printf("用户退出登录，已清除记住的密码: user=%s", u.Username)
+					} else {
+						log.Printf("用户退出登录: user=%s", u.Username)
+					}
 					connGone <- errLoggedOut
 					return
 
@@ -354,12 +361,19 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		// 只是客户端走了：PTY 由 defer session.Close() 收尾，
 		// 记住的密码继续保留，下次打开还能自动登录。
 		if !errors.Is(err, errLoggedOut) {
-			log.Println("客户端断开，保留记住的密码:", err)
+			if buildinfo.RememberPassword() {
+				log.Println("客户端断开，保留记住的密码:", err)
+			} else {
+				log.Println("客户端断开:", err)
+			}
 		}
 	case err := <-shellExit: // 用户在终端里 exit / 按了 Ctrl+D
-		// 最后一个窗口被 Ctrl+D / exit 关掉，才算退出登录；
-		// 还有别的窗口时不能删，否则它们再点"+"就要密码了。
-		if creds.RefCount(u.UID) <= 1 {
+		// 商店版压根没有密码缓存，日志里也不要提，避免误导排查。
+		if !buildinfo.RememberPassword() {
+			log.Printf("shell 已退出: user=%s (%v)", u.Username, err)
+		} else if creds.RefCount(u.UID) <= 1 {
+			// 最后一个窗口被 Ctrl+D / exit 关掉，才算退出登录；
+			// 还有别的窗口时不能删，否则它们再点"+"就要密码了。
 			creds.Delete(u.UID)
 			log.Printf(
 				"shell 已退出，已清除记住的密码: user=%s (%v)",
@@ -468,18 +482,19 @@ func waitForPassword(
 		return nil, nil, err
 	}
 
-	// 无论是否勾选都缓存：这样点 "+" 开新窗口不用再要密码。
-	// 勾选只决定"所有连接都断开后是否保留"。
-	creds.SetKeep(u.UID, login.Remember)
+	// 商店版不缓存密码；个人版无论是否勾选都缓存（用于 "+" 开新窗口）。
+	if buildinfo.RememberPassword() {
+		creds.SetKeep(u.UID, login.Remember)
 
-	if err := creds.Store(u.UID, password); err != nil {
-		log.Println("缓存密码失败:", err)
-	}
+		if err := creds.Store(u.UID, password); err != nil {
+			log.Println("缓存密码失败:", err)
+		}
 
-	if login.Remember {
-		log.Printf("已记住密码（下次自动登录）: user=%s", u.Username)
-	} else {
-		log.Printf("已缓存密码（仅本次使用）: user=%s", u.Username)
+		if login.Remember {
+			log.Printf("已记住密码（下次自动登录）: user=%s", u.Username)
+		} else {
+			log.Printf("已缓存密码（仅本次使用）: user=%s", u.Username)
+		}
 	}
 
 	if err := writeJSON(ctx, conn, protocol.LoginResult{

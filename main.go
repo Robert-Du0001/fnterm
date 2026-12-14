@@ -7,12 +7,20 @@ import (
 	"os"
 	"strings"
 
+	"fnterm/internal/buildinfo"
 	"fnterm/internal/server"
 )
 
 const socketPath = "../app.sock"
 
 func main() {
+	// 打印构建渠道，方便确认装的是哪个包。
+	log.Printf(
+		"构建渠道: %s (记住密码: %t)",
+		buildinfo.Name(),
+		buildinfo.RememberPassword(),
+	)
+
 	// 本地开发：没有飞牛网关，直接监听 TCP。
 	// 需要配合 FNTERM_DEV_USER 使用，二者都只在开发时设置。
 	if addr := strings.TrimSpace(os.Getenv("FNTERM_DEV_ADDR")); addr != "" {

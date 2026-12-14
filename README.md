@@ -15,7 +15,7 @@ fnterm 是专为飞牛 NAS 设计的 Web 终端应用，让你可以直接在浏
 
 ## 安全说明
 
-密码明文不会写入磁盘，前端也不保存密码。
+密码明文不会写入磁盘，前端也不保存密码。（以下适用于默认的 `full` 渠道）
 
 + 服务端内存中保存的是 **AES-256-GCM 密文**，密钥在进程启动时随机生成；
   应用重启后密钥变化，之前保存的密码全部失效，需要重新输入。
@@ -33,6 +33,18 @@ fnterm 是专为飞牛 NAS 设计的 Web 终端应用，让你可以直接在浏
 飞牛默认非管理员用户没有 Shell ，但是管理员可以通过终端给此用户手动设置。
 具体设置参考：[给用户分配 Shell](https://code-stardust.top/projects/fnterm/assign-shell-to-users)
 
+## 构建渠道
+
+同一份代码可以打出两种包，区别只在"记住密码 / 自动登录"，多窗口都保留：
+
+| 渠道 | 编译方式 | 记住密码 / 自动登录 | 多窗口 |
+| --- | --- | --- | --- |
+| `full`（默认） | `.\publish.ps1` | 有 | 有，新窗口免输密码 |
+| `store` | `.\publish.ps1 -Store` | 无 | 有，但每开一个新窗口都要重新登录 |
+
+`store` 渠道通过编译期常量（`-ldflags -X fnterm/internal/buildinfo.Channel=store`）关闭该能力：
+服务端根本不缓存密码，前端也不显示"记住密码"选项。**运行时没有任何环境变量能把它打开。**
+
 ## 本地测试（非飞牛环境）
 
 提供快速本地（非飞牛环境）测试方式
@@ -43,6 +55,11 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o tmp/fnterm-dev .
 
 # 非飞牛环境测试时，可以使用以下命令开启服务
 FNTERM_DEV_ADDR=127.0.0.1:8080 FNTERM_DEV_USER=fntermtest ./tmp/fnterm-dev
+
+# 想验证商店版行为，需要按商店渠道重新编译一次（行为差异见启动日志）
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+  -ldflags "-X fnterm/internal/buildinfo.Channel=store" -o tmp/fnterm-store .
+FNTERM_DEV_ADDR=127.0.0.1:8080 FNTERM_DEV_USER=fntermtest ./tmp/fnterm-store
 ```
 
 ## 相关链接

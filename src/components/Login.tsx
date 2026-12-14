@@ -15,6 +15,12 @@ interface LoginProps {
   remember: boolean;
   onRememberChange: (next: boolean) => void;
 
+  /** 服务端是否支持"记住密码"。商店版为 false，直接隐藏勾选项 */
+  rememberable: boolean;
+
+  /** 嵌在终端标签里时用，不铺满全屏 */
+  embedded?: boolean;
+
   dark: boolean;
   toggleTheme: () => void;
   onLogin: (password: string) => void;
@@ -26,6 +32,8 @@ export default function Login({
   loading,
   remember,
   onRememberChange,
+  rememberable,
+  embedded = false,
   dark,
   toggleTheme,
   onLogin,
@@ -51,17 +59,25 @@ export default function Login({
         : "登录";
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-background px-4">
-      <Button
-        type="button"
-        variant="outline"
-        size="icon"
-        className="absolute top-4 right-4"
-        onClick={toggleTheme}
-        aria-label={dark ? "切换到浅色主题" : "切换到深色主题"}
-      >
-        {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
-      </Button>
+    <div
+      className={
+        embedded
+          ? "relative flex h-full items-center justify-center bg-background px-4"
+          : "relative flex min-h-screen items-center justify-center bg-background px-4"
+      }
+    >
+      {!embedded && (
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="absolute top-4 right-4"
+          onClick={toggleTheme}
+          aria-label={dark ? "切换到浅色主题" : "切换到深色主题"}
+        >
+          {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </Button>
+      )}
 
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
@@ -98,28 +114,30 @@ export default function Login({
             />
           </div>
 
-          <div className="flex items-start gap-2">
-            <input
-              id="remember"
-              type="checkbox"
-              checked={remember}
-              onChange={(e) => onRememberChange(e.target.checked)}
-              disabled={!loginable || loading === "submitting"}
-              className="mt-0.5 size-4 shrink-0 rounded border-input accent-primary"
-            />
+          {rememberable && (
+            <div className="flex items-start gap-2">
+              <input
+                id="remember"
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => onRememberChange(e.target.checked)}
+                disabled={!loginable || loading === "submitting"}
+                className="mt-0.5 size-4 shrink-0 rounded border-input accent-primary"
+              />
 
-            <div className="space-y-1">
-              <Label
-                htmlFor="remember"
-                className="text-sm font-normal leading-none"
-              >
-                记住密码，下次自动登录
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                密码以加密形式仅保存在服务端内存，服务重启后失效
-              </p>
+              <div className="space-y-1">
+                <Label
+                  htmlFor="remember"
+                  className="text-sm font-normal leading-none"
+                >
+                  记住密码，下次自动登录
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  密码以加密形式仅保存在服务端内存，服务重启后失效
+                </p>
+              </div>
             </div>
-          </div>
+          )}
 
           <Button
             type="submit"
