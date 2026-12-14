@@ -1,4 +1,9 @@
-﻿Clear-Host
+﻿param(
+    # 打商店版：移除"记住密码 / 自动登录"（编译期锁死，运行时无开关）
+    [switch]$Store
+)
+
+Clear-Host
 Write-Host "=============================================" -ForegroundColor Cyan
 Write-Host "🚀 开始构建 fnterm (终端) 极简一体化流水线" -ForegroundColor Cyan
 Write-Host "=============================================" -ForegroundColor Cyan
@@ -24,9 +29,13 @@ if (!(Test-Path "dist/app/server")) {
 }
 Write-Host "✅ 编译环境配置完成！" -ForegroundColor Green
 
+# 构建渠道：默认 full（个人版，含记住密码）；-Store 打商店版
+# 用法：.\publish.ps1 -Store
+$channel = if ($Store) { "store" } else { "full" }
+
 # 3. 后端全静态编译，直接送入 dist
-Write-Host "`n[3/5] 🔨 正在全静态编译 Go 后端服务..." -ForegroundColor Yellow
-go build -o dist/app/server/main .
+Write-Host "`n[3/5] 🔨 正在全静态编译 Go 后端服务（渠道：$channel）..." -ForegroundColor Yellow
+go build -ldflags "-X fnterm/internal/buildinfo.Channel=$channel" -o dist/app/server/main .
 if ($LASTEXITCODE -ne 0) {
     Write-Host "❌ Go 后端编译失败，终止后续流程！" -ForegroundColor Red
     exit $LASTEXITCODE

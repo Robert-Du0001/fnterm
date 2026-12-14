@@ -15,6 +15,8 @@ interface Tab {
   username: string;
   loginable: boolean;
   submitting: boolean;
+  /** 服务端是否支持"记住密码"（商店版为 false） */
+  rememberAllowed: boolean;
 }
 
 interface ServerEvent {
@@ -23,6 +25,7 @@ interface ServerEvent {
   auto?: boolean;
   username?: string;
   loginable?: boolean;
+  remember_allowed?: boolean;
   message?: string;
   reason?: string;
 }
@@ -137,6 +140,7 @@ export default function App() {
         username: "",
         loginable: true,
         submitting: false,
+        rememberAllowed: false,
       },
     ]);
     selectTab(id);
@@ -159,6 +163,7 @@ export default function App() {
           patchTab(id, {
             username: data.username ?? "",
             loginable: data.loginable ?? false,
+            rememberAllowed: data.remember_allowed === true,
           });
 
           if (!data.loginable) {
@@ -197,15 +202,16 @@ export default function App() {
           }
 
           if (data.reason === "shell_exit") {
-            // 只有关掉最后一个窗口才提示；
-            // 关中间某个标签属于正常操作，不弹任何东西
+            const closing = tabsRef.current.find((tab) => tab.id === id);
             const isLast = tabsRef.current.every((tab) => tab.id === id);
 
-            if (isLast) {
+            // 只有"最后一个窗口 + 该构建真的会缓存密码"时才提示；
+            // 商店版根本没有密码缓存，退回登录页是正常流程，不需要弹框。
+            if (isLast && closing?.rememberAllowed) {
               toast.add({
                 type: "info",
                 title: "已退出终端",
-                description: "记住的密码已清除",
+                description: "下次进入需要重新输入密码",
               });
             }
 
@@ -288,7 +294,14 @@ export default function App() {
 
     patchTab(tab.id, { submitting: true });
 
-    tab.socket.send(JSON.stringify({ type: "login", password, remember }));
+    // 商店版（rememberAllowed=false）永远不带 remember
+    tab.socket.send(
+      JSON.stringify({
+        type: "login",
+        password,
+        remember: tab.rememberAllowed && remember,
+      }),
+    );
   }
 
   useEffect(() => {
@@ -349,6 +362,7 @@ export default function App() {
           }
           remember={remember}
           onRememberChange={handleRememberChange}
+          rememberable={activeTab.rememberAllowed}
           dark={dark}
           toggleTheme={toggleTheme}
           onLogin={(password) => submitLogin(activeTab, password)}
@@ -368,7 +382,7 @@ export default function App() {
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
       <TabBar
-        tabs={terminalTabs}
+        tabs={tabs}
         activeId={activeTab.id}
         onSelect={selectTab}
         onCreate={createTab}
@@ -391,11 +405,36 @@ export default function App() {
           </div>
         ))}
 
-        {activeTab.phase !== "terminal" && (
-          <div className="flex h-full items-center justify-center">
+        {activeTab.phase === "login" && (
+          <div className="absolute inset-0">
+            <Login
+              embedded
+              username={activeTab.username}
+              loginable={activeTab.loginable}
+              loading={
+                activeTab.submitting
+                  ? "submitting"
+                  : activeTab.socket.readyState === WebSocket.OPEN
+                    ? null
+                    : "connecting"
+              }
+              remember={remember}
+              onRememberChange={handleRememberChange}
+              rememberable={activeTab.rememberAllowed}
+              dark={dark}
+              toggleTheme={toggleTheme}
+              onLogin={(password) => submitLogin(activeTab, password)}
+            />
+          </div>
+        )}
+
+        {(activeTab.phase === "auto" || activeTab.phase === "connecting") && (
+          <div className="absolute inset-0 flex items-center justify-center bg-background">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
-              正在打开新终端…
+              {activeTab.phase === "auto"
+                ? "正在自动登录…"
+                : "正在打开新终端…"}
             </div>
           </div>
         )}

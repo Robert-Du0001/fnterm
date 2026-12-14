@@ -13,12 +13,18 @@ import (
 	"crypto/rand"
 	"fmt"
 	"sync"
+
+	"fnterm/internal/buildinfo"
 )
 
 // Cache 是并发安全的 "uid -> 密码密文" 映射。
 //
 // 零值不可用，必须通过 New() 创建（aead 需要先初始化）。
 type Cache struct {
+	// disabled 为 true 时缓存整体关闭（商店版构建），
+	// 所有方法都变成空操作，不会在内存里留下任何密码。
+	disabled bool
+
 	mu    sync.RWMutex // 保护 items；典型读多写少，所以用读写锁
 	aead  cipher.AEAD  // AES-GCM 实例，创建后只读，可被多个 goroutine 同时使用
 	items map[string]entry
@@ -39,6 +45,11 @@ type entry struct {
 // 密钥不落盘、不进环境变量、不写日志。进程重启后密钥变化，
 // 之前保存的密文全部解不开，等价于"重启即忘记密码"。
 func New() (*Cache, error) {
+	// 商店版构建：整体关闭，连密钥都不生成，后续所有方法都是空操作。
+	if !buildinfo.RememberPassword() {
+		return &Cache{disabled: true}, nil
+	}
+
 	// make 只是分配一块 32 字节的零值切片，真正的随机填充在下一行。
 	// 选 32 字节是因为 AES-256 要求密钥长度固定为 32 字节。
 	key := make([]byte, 32)
@@ -74,6 +85,11 @@ func New() (*Cache, error) {
 // Store 保存某个账号的密码（加密后）。
 // uid 同时作为 AAD，防止把 A 的密文挪到 B 名下还能解开。
 func (c *Cache) Store(uid string, password []byte) error {
+	// 商店版：不缓存密码，直接忽略。
+	if c.disabled {
+		return nil
+	}
+
 	// 没有 uid 就无法建立索引；空密码没有保存价值。
 	if uid == "" {
 		return fmt.Errorf("uid 为空")
@@ -109,6 +125,10 @@ func (c *Cache) Store(uid string, password []byte) error {
 
 // Load 取出明文密码。返回的切片由调用方用完后 clear()。
 func (c *Cache) Load(uid string) ([]byte, bool) {
+	if c.disabled {
+		return nil, false
+	}
+
 	// 只在锁内把 entry 的两个切片引用拿出来，解密放到锁外做。
 	// 这样耗时的 GCM 计算不会阻塞其它 goroutine 的读写。
 	c.mu.RLock()
@@ -135,6 +155,10 @@ func (c *Cache) Load(uid string) ([]byte, bool) {
 // Has 只判断是否存在，不做解密。
 // 用于建立连接时先决定"要不要尝试自动登录"，避免白解密一次。
 func (c *Cache) Has(uid string) bool {
+	if c.disabled {
+		return false
+	}
+
 	c.mu.RLock()
 	_, ok := c.items[uid]
 	c.mu.RUnlock()
@@ -145,6 +169,10 @@ func (c *Cache) Has(uid string) bool {
 // Delete 删除某个账号的密码。
 // map 的 delete 对不存在的键是安全的，所以重复调用没问题。
 func (c *Cache) Delete(uid string) {
+	if c.disabled {
+		return
+	}
+
 	c.mu.Lock()
 	delete(c.items, uid)
 	delete(c.refs, uid)
@@ -154,6 +182,10 @@ func (c *Cache) Delete(uid string) {
 
 // SetKeep 记录"是否记住密码"。只影响最后一个连接断开后是否保留缓存。
 func (c *Cache) SetKeep(uid string, keep bool) {
+	if c.disabled {
+		return
+	}
+
 	c.mu.Lock()
 	c.keep[uid] = keep
 	c.mu.Unlock()
@@ -161,6 +193,10 @@ func (c *Cache) SetKeep(uid string, keep bool) {
 
 // Acquire 在一条连接登录成功后调用：这个账号多了一个使用者。
 func (c *Cache) Acquire(uid string) {
+	if c.disabled {
+		return
+	}
+
 	c.mu.Lock()
 	c.refs[uid]++
 	c.mu.Unlock()
@@ -168,6 +204,10 @@ func (c *Cache) Acquire(uid string) {
 
 // RefCount 返回当前有多少条连接在用这个账号。
 func (c *Cache) RefCount(uid string) int {
+	if c.disabled {
+		return 0
+	}
+
 	c.mu.RLock()
 	n := c.refs[uid]
 	c.mu.RUnlock()
@@ -177,6 +217,10 @@ func (c *Cache) RefCount(uid string) int {
 
 // Release 在连接结束时调用。所有连接都断开且没勾选"记住"时删除缓存。
 func (c *Cache) Release(uid string) bool {
+	if c.disabled {
+		return false
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 

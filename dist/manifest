@@ -1,5 +1,5 @@
 appname               = fnterm
-version               = 1.2.0
+version               = 1.2.1
 display_name          = 终端
 desc                  = """
 fnterm 是专为飞牛 NAS 设计的 Web 终端应用，让你可以直接在浏览器中访问 NAS 的 Linux Shell。通过飞牛统一网关识别当前用户，登录后进入对应用户的 Shell，无需额外安装 SSH 客户端或其他终端工具。
@@ -11,7 +11,6 @@ fnterm 是专为飞牛 NAS 设计的 Web 终端应用，让你可以直接在浏
 · 自适应终端：根据窗口大小自动调整终端行列
 · 主题切换：支持 Dark / Light 主题与 ANSI 颜色适配
 · 多用户：每位用户使用独立的系统 Shell（如果用户没有登录 Shell 的权限则无法登录）
-· 记住密码：关闭浏览器后再次打开可自动登录（密码仅以密文保存在服务端内存）
 · 多窗口：支持新建多个终端标签，每个标签是独立的 Shell 会话
 
 <b>开源与文档</b>
@@ -27,7 +26,6 @@ distributor_url       = https://code-stardust.top
 desktop_uidir         = ui
 desktop_applaunchname = fnterm.Application
 changelog         = """
-· 新增"记住密码"，再次打开自动登录。
-· 新增多窗口，支持新建 / 关闭终端标签。
-· 退出登录（Ctrl+D 或关闭最后一个窗口）会清除记住的密码。
+· 新增多窗口，支持新建 / 关闭终端标签，每个标签是独立的 Shell 会话。
+· 优化登录与会话处理。
 """

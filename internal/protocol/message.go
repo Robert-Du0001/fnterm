@@ -17,7 +17,10 @@ type LoginInfo struct {
 	Username  string `json:"username"`
 	Loginable bool   `json:"loginable"`
 	Auto      bool   `json:"auto,omitempty"` // 服务端已记住密码，正在自动登录
-	Message   string `json:"message,omitempty"`
+	// RememberAllowed 表示当前构建是否支持"记住密码"。
+	// 商店版为 false，前端据此隐藏勾选项。
+	RememberAllowed bool   `json:"remember_allowed,omitempty"`
+	Message         string `json:"message,omitempty"`
 }
 
 // LoginResult 表示登录认证结果。
